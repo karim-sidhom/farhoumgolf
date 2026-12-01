@@ -5538,27 +5538,27 @@ function dBuild(lat,lon,nom,ov,elev,pop,st){
   }
   setInterval(sosPoll,3000); sosPoll();
   /* ===== 🤝 code partagé : au démarrage on tape un code ; ma position + celle de la personne avec le même code sur la carte ===== */
-  var pairCode='', pairMks={}, pairFit=false;
+  var pairCode='', pairMks={}, pairFit=false, pairId='p'+Math.random().toString(36).slice(2,10);
   function pairClean(v){ return String(v||'').toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]/g,''); }
   function pairIcon(){ return L.divIcon({className:'',html:'<div style="width:44px;height:44px;display:flex;align-items:center;justify-content:center"><div style="width:18px;height:18px;border-radius:50%;background:#ff6d00;border:3px solid #fff;box-shadow:0 0 0 2px #ff6d00,0 1px 6px #000a"></div></div>',iconSize:[44,44],iconAnchor:[22,22]}); }
   function pairPush(){
     if(!pairCode||!meLast) return;
-    try{ pdbPut('pair',pairCode+'-'+shkDev,{lat:meLast.lat,lon:meLast.lon,t:Date.now()}); pdbFlush(); }catch(e){}
+    try{ pdbPut('pair',pairCode+'-'+pairId,{lat:meLast.lat,lon:meLast.lon,t:Date.now(),dev:shkDev}); pdbFlush(); }catch(e){}
   }
   async function pairPoll(){
     if(!pairCode||(typeof pdbOff!=='undefined'&&pdbOff)) return;
     try{
       var r=await fetch(SUPABASE_URL+'/rest/v1/ala_store?kind=eq.pair&key=like.'+encodeURIComponent(pairCode+'-*')+'&select=key,data&limit=200',{headers:{apikey:SUPABASE_KEY}});
-      if(!r.ok) return; var rows=await r.json(), now=Date.now(), devs={}, pts=[];
+      if(!r.ok) return; var rows=await r.json(), now=Date.now(), devs={}, pts=[], seen={};
       rows.forEach(function(x){
-        var d=x.data; if(!d||d.lat==null||d.lon==null||x.key===pairCode+'-'+shkDev||(d.t&&now-d.t>120000)) return;
-        var dev=x.key.slice(pairCode.length+1); devs[dev]=1; pts.push([d.lat,d.lon]);
-        var sos=!!sosOthers[dev], m=pairMks[dev];
-        if(!m){ m=pairMks[dev]=L.marker([d.lat,d.lon],{icon:pairIcon(),zIndexOffset:90000}).addTo(map).bindPopup('🤝 L\'autre personne / الطرف الآخر'); m._sos=false; }
+        var d=x.data; if(!d||d.lat==null||d.lon==null||x.key===pairCode+'-'+pairId||(d.t&&now-d.t>600000)) return;
+        var pid=x.key.slice(pairCode.length+1), dev=d.dev||pid; devs[dev]=1; pts.push([d.lat,d.lon]);
+        seen[pid]=1; var sos=!!sosOthers[dev], m=pairMks[pid];
+        if(!m){ m=pairMks[pid]=L.marker([d.lat,d.lon],{icon:pairIcon(),zIndexOffset:90000}).addTo(map).bindPopup('🤝 L\'autre personne / الطرف الآخر'); m._sos=false; }
         else m.setLatLng([d.lat,d.lon]);
         if(sos!==m._sos){ m._sos=sos; m.setIcon(sos?sosIcon():pairIcon()); m.setZIndexOffset(sos?200000:90000); if(sos) say('🆘 HELP — الطرف الآخر / L\'autre personne',6000); }
       });
-      Object.keys(pairMks).forEach(function(k){ if(!devs[k]){ map.removeLayer(pairMks[k]); delete pairMks[k]; } });
+      Object.keys(pairMks).forEach(function(k){ if(!seen[k]){ map.removeLayer(pairMks[k]); delete pairMks[k]; } });
       window.__pairDevs=devs; window.__pairCnt=1+pts.length;
       if(!pairFit&&meLast&&pts.length){ pairFit=true; try{ fitted=true; }catch(e){} map.fitBounds(L.latLngBounds([[meLast.lat,meLast.lon]].concat(pts)),{padding:[70,70],maxZoom:17}); }
     }catch(e){}
