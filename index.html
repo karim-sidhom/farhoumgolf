@@ -129,7 +129,7 @@ window.makeGpsFilter=function(o){
 <div id="pwaBox"><img src="icons/icon-192.png" alt=""><span id="pwaTxt">ثبّت خريطة قطاري على جهازك</span><button id="pwaInstall">تثبيت</button><button id="pwaClose" aria-label="إغلاق">✕</button></div>
 <div id="pwaUpd"><span>يتوفر تحديث جديد</span><button id="pwaUpdBtn">تحديث</button></div>
 <div id="bar"><span>👥 <span id="cnt">0</span></span><span>🚆 <span id="tcnt">0</span></span>
-<select id="win"><option value="3">آخر 3 د</option><option value="10" selected>آخر 10 د</option><option value="60">آخر ساعة</option><option value="1440">آخر 24 ساعة</option></select>
+<select id="win" style="display:none"><option value="3">آخر 3 د</option><option value="10" selected>آخر 10 د</option><option value="60">آخر ساعة</option><option value="1440">آخر 24 ساعة</option></select>
 <button id="sat">🛰️</button><span id="st"></span><span id="alast" style="margin-inline-start:6px;font-size:11px"></span></div>
 <script>
 var SUPABASE_URL='https://bzbfsppkhcucdgrnnryy.supabase.co';
@@ -5538,20 +5538,41 @@ function dBuild(lat,lon,nom,ov,elev,pop,st){
   }
   setInterval(sosPoll,3000); sosPoll();
   /* ===== 🤝 code partagé : au démarrage on tape un code ; ma position + celle de la personne avec le même code sur la carte ===== */
-  var pairCode='', pairMks={}, pairFit=false, pairId='p'+Math.random().toString(36).slice(2,10);
+  var pairCode='', pairName='', pairMks={}, pairFit=false, pairId='p'+Math.random().toString(36).slice(2,10);
   function pairClean(v){ return String(v||'').toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]/g,''); }
-  function pairIcon(){ return L.divIcon({className:'',html:'<div style="width:52px;height:52px;display:flex;align-items:center;justify-content:center"><div style="width:30px;height:30px;border-radius:50%;background:#ff6d00;border:4px solid #fff;box-shadow:0 0 0 3px #ff6d00,0 2px 8px #000a;display:flex;align-items:center;justify-content:center;font-size:15px">🤝</div></div>',iconSize:[52,52],iconAnchor:[26,26]}); }
+  function pairIcon(){ return L.divIcon({className:'',html:'<div style="width:56px;height:56px;display:flex;align-items:center;justify-content:center"><div style="width:42px;height:42px;border-radius:50%;background:#ff6d00;border:4px solid #fff;box-shadow:0 0 0 3px #ff6d00,0 2px 8px #000a;display:flex;align-items:center;justify-content:center;font-size:18px">🤝</div></div>',iconSize:[56,56],iconAnchor:[28,28]}); }
   var PAIR_URL='https://dpmgtuhgwmnuhefwatbf.supabase.co/rest/v1/ala_store', PAIR_KEY='sb_publishable_cmj3m3go11BMP07E6SLUSw_Aw-c4R2U';
+  var pairCss=document.createElement('style'); pairCss.textContent='.pair-name{background:#0d1a6e;color:#fff;border:1px solid #d4af37;border-radius:8px;font:700 13px system-ui,sans-serif;padding:2px 7px;box-shadow:0 2px 6px #0008}.pair-name:before{display:none}'; document.head.appendChild(pairCss);
   var pairSt=document.createElement('div'); pairSt.id='pairSt';
   pairSt.style.cssText='display:none;position:fixed;top:90px;left:10px;z-index:1500;background:#0d1a6eE6;color:#fff;border:1px solid #d4af37;border-radius:10px;padding:5px 9px;font:12px system-ui,sans-serif;direction:ltr';
   document.body.appendChild(pairSt);
   var pairUp='…', pairDn='…', pairN=0;
+  var pairOv=document.createElement('div'); pairOv.id='pairOverlap';
+  pairOv.style.cssText='display:none;position:fixed;top:128px;left:50%;transform:translateX(-50%);z-index:1500;background:#e02424;color:#fff;border:2px solid #fff;border-radius:12px;padding:8px 14px;font:700 15px system-ui,sans-serif;text-align:center;max-width:calc(100vw - 24px)';
+  document.body.appendChild(pairOv);
+  function pairOverlap(pts){
+    var near=[];
+    if(meLast) pts.forEach(function(q){ var d=map.distance([meLast.lat,meLast.lon],q); if(d<=15) near.push(d); });
+    if(!near.length){ pairOv.style.display='none'; return; }
+    pairOv.textContent='📍 متراكبان / Positions superposées — '+Math.round(Math.min.apply(null,near))+' m'+(near.length>1?' (×'+near.length+')':'');
+    pairOv.style.display='block';
+  }
   function pairShow(){ pairSt.style.display=pairCode?'block':'none'; pairSt.textContent='🤝 '+pairCode+' · GPS '+(meLast?'OK':'—')+' · ↑ '+pairUp+' · ↓ '+pairDn+' · 👥 '+pairN; }
+  function pairNameTip(m,name){
+    try{
+      if(!m) return; name=String(name||'').trim();
+      if(!name){ if(m._nm){ m.unbindTooltip(); m._nm=''; } return; }
+      if(m._nm===name) return;
+      if(m._nm) m.unbindTooltip();
+      m.bindTooltip(esc(name),{permanent:true,direction:'top',offset:[0,-24],className:'pair-name'}); m._nm=name;
+    }catch(e){}
+  }
   async function pairPush(){
     if(!pairCode) return;
+    pairNameTip(meMarker,pairName);
     if(!meLast){ pairUp='pas de GPS'; pairShow(); return; }
     try{
-      var r=await fetch(PAIR_URL+'?on_conflict=kind,key',{method:'POST',headers:{apikey:PAIR_KEY,Authorization:'Bearer '+PAIR_KEY,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify([{kind:'pair',key:pairCode+'-'+pairId,data:{lat:meLast.lat,lon:meLast.lon,t:Date.now(),dev:shkDev,sos:(sosUntil>Date.now())},updated_at:new Date().toISOString()}])});
+      var r=await fetch(PAIR_URL+'?on_conflict=kind,key',{method:'POST',headers:{apikey:PAIR_KEY,Authorization:'Bearer '+PAIR_KEY,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},cache:'no-store',body:JSON.stringify([{kind:'pair',key:pairCode+'-'+pairId,data:{lat:meLast.lat,lon:meLast.lon,t:Date.now(),dev:shkDev,name:pairName,sos:(sosUntil>Date.now())},updated_at:new Date().toISOString()}])});
       pairUp=r.ok?'OK':('ERR '+r.status);
     }catch(e){ pairUp='ERR réseau'; }
     pairShow();
@@ -5559,43 +5580,67 @@ function dBuild(lat,lon,nom,ov,elev,pop,st){
   async function pairPoll(){
     if(!pairCode) return;
     try{
-      var r=await fetch(PAIR_URL+'?kind=eq.pair&key=like.'+encodeURIComponent(pairCode+'-*')+'&select=key,data&limit=200',{headers:{apikey:PAIR_KEY}});
+      var r=await fetch(PAIR_URL+'?kind=eq.pair&key=like.'+encodeURIComponent(pairCode+'-*')+'&select=key,data&limit=200',{headers:{apikey:PAIR_KEY},cache:'no-store'});
       if(!r.ok){ pairDn='ERR '+r.status; pairShow(); return; } var rows=await r.json(), now=Date.now(), devs={}, pts=[], seen={};
+      var fresh={};
       rows.forEach(function(x){
-        var d=x.data; if(!d||d.lat==null||d.lon==null||x.key===pairCode+'-'+pairId||(d.t&&now-d.t>600000)) return;
+        var d=x.data; if(!d||d.lat==null||d.lon==null||x.key===pairCode+'-'+pairId||(d.dev===shkDev&&(d.name||'')===pairName)||(d.t&&now-d.t>60000)) return;
+        var g=(d.dev||x.key)+'|'+(d.name||''), o=fresh[g];
+        if(!o||(d.t||0)>(o.d.t||0)) fresh[g]={x:x,d:d};
+      });
+      Object.keys(fresh).forEach(function(g){
+        var x=fresh[g].x, d=fresh[g].d;
         var pid=x.key.slice(pairCode.length+1), dev=d.dev||pid; devs[dev]=1; pts.push([d.lat,d.lon]);
         seen[pid]=1; var sos=!!(d.sos&&(!d.t||now-d.t<20000)), m=pairMks[pid];
-        if(!m){ m=pairMks[pid]=L.marker([d.lat,d.lon],{icon:pairIcon(),zIndexOffset:150000}).addTo(map).bindPopup('🤝 L\'autre personne / الطرف الآخر'); m._sos=false; }
+        if(!m){ m=pairMks[pid]=L.marker([d.lat,d.lon],{icon:pairIcon(),zIndexOffset:90000}).addTo(map).bindPopup('🤝 L\'autre personne / الطرف الآخر'); m._sos=false; }
         else m.setLatLng([d.lat,d.lon]);
-        if(sos!==m._sos){ m._sos=sos; m.setIcon(sos?sosIcon():pairIcon()); m.setZIndexOffset(sos?250000:150000); if(sos) say('🆘 HELP — الطرف الآخر / L\'autre personne',6000); }
+        pairNameTip(m,d.name);
+        if(sos!==m._sos){ m._sos=sos; m.setIcon(sos?sosIcon():pairIcon()); m.setZIndexOffset(sos?250000:90000); if(sos) say('🆘 HELP — الطرف الآخر / L\'autre personne',6000); }
       });
       Object.keys(pairMks).forEach(function(k){ if(!seen[k]){ map.removeLayer(pairMks[k]); delete pairMks[k]; } });
       window.__pairDevs=devs; window.__pairCnt=1+pts.length;
-      pairDn='OK'; pairN=pts.length; pairShow();
+      pairDn='OK'; pairN=pts.length; pairShow(); pairOverlap(pts);
       if(!pairFit&&meLast&&pts.length){ pairFit=true; try{ fitted=true; }catch(e){} map.fitBounds(L.latLngBounds([[meLast.lat,meLast.lon]].concat(pts)),{padding:[70,70],maxZoom:17}); }
     }catch(e){ pairDn='ERR réseau'; pairShow(); }
   }
   setInterval(function(){ pairPush(); pairPoll(); },3000);
   (function(){
     var ov=document.createElement('div'); ov.id='pairOv';
-    ov.style.cssText='position:fixed;inset:0;z-index:100000;background:rgba(13,26,110,.92);display:flex;align-items:center;justify-content:center;padding:16px';
+    ov.style.cssText='position:fixed;inset:0;z-index:100000;background:rgba(13,26,110,.92);display:none;align-items:center;justify-content:center;padding:16px';
+    var IS='width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:0;font-size:18px;text-align:center;margin-bottom:10px';
     ov.innerHTML='<div style="background:#0d1a6e;border:1px solid #d4af37;border-radius:16px;padding:20px;max-width:340px;width:100%;color:#fff;text-align:center;font-family:system-ui,sans-serif">'
       +'<div style="font-size:34px">🤝</div>'
-      +'<div style="font-size:16px;font-weight:700;margin:8px 0 12px">اكتب الرمز المشترك / Tapez le code partagé</div>'
-      +'<input id="pairInp" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:0;font-size:18px;text-align:center">'
-      +'<div style="display:flex;gap:10px;margin-top:14px"><button id="pairOk" style="flex:1;background:#d4af37;color:#0d1a6e;border:0;border-radius:8px;padding:10px;font-weight:700;font-size:15px;cursor:pointer">OK</button>'
+      +'<div style="font-size:16px;font-weight:700;margin:8px 0 12px">اكتب اسمك / Votre nom</div>'
+      +'<input id="pairNameInp" type="text" maxlength="20" autocomplete="off" spellcheck="false" style="'+IS+'">'
+      +'<div style="font-size:16px;font-weight:700;margin:4px 0 12px">اكتب الرمز المشترك / Tapez le code partagé</div>'
+      +'<input id="pairInp" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" style="'+IS+'">'
+      +'<div style="display:flex;gap:10px;margin-top:4px"><button id="pairOk" style="flex:1;background:#d4af37;color:#0d1a6e;border:0;border-radius:8px;padding:10px;font-weight:700;font-size:15px;cursor:pointer">OK</button>'
       +'<button id="pairSkip" style="flex:1;background:transparent;color:#fff;border:1px solid #d4af37;border-radius:8px;padding:10px;font-size:15px;cursor:pointer">تخطي / Passer</button></div></div>';
     document.body.appendChild(ov);
-    var inp=document.getElementById('pairInp');
-    function ok(){
-      var c=pairClean(inp.value); if(!c){ inp.focus(); return; }
-      pairCode=c; ov.style.display='none'; say('🤝 '+c,2500); pairShow(); pairPush(); pairPoll();
+    var inp=document.getElementById('pairInp'), nin=document.getElementById('pairNameInp');
+    function apply(c,n){
+      Object.keys(pairMks).forEach(function(k){ map.removeLayer(pairMks[k]); delete pairMks[k]; });
+      pairFit=false; pairCode=c; pairName=n; window.__pairDevs={}; window.__pairCnt=1;
+      ov.style.display='none'; pairShow(); pairPush(); pairPoll();
     }
+    function ok(){
+      var c=pairClean(inp.value), n=String(nin.value||'').trim().slice(0,20);
+      if(!n){ nin.focus(); return; } if(!c){ inp.focus(); return; }
+      try{ localStorage.setItem('pair_name',n); localStorage.setItem('pair_code',c); }catch(e){}
+      apply(c,n); say('🤝 '+n,2500);
+    }
+    function openM(){ ov.style.display='flex'; setTimeout(function(){ try{ (nin.value?inp:nin).focus(); }catch(e){} },100); }
     document.getElementById('pairOk').onclick=ok;
     document.getElementById('pairSkip').onclick=function(){ ov.style.display='none'; };
     inp.addEventListener('keydown',function(e){ if(e.key==='Enter') ok(); });
-    setTimeout(function(){ try{ inp.focus(); }catch(e){} },100);
+    nin.addEventListener('keydown',function(e){ if(e.key==='Enter') inp.focus(); });
+    pairSt.style.cursor='pointer'; pairSt.title='تغيير الاسم / الرمز — Changer nom / code'; pairSt.onclick=openM;
+    var sc='', sn='';
+    try{ sc=localStorage.getItem('pair_code')||''; sn=localStorage.getItem('pair_name')||''; }catch(e){}
+    nin.value=sn; inp.value=sc;
+    if(sc&&sn) apply(sc,sn); else openM();
   })();
+
   start();
 })();
 </script>
